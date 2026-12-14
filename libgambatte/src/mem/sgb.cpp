@@ -158,6 +158,10 @@ void Sgb::saveState(SaveState &state) const {
 void Sgb::loadState(SaveState const &state) {
 	transfer = state.mem.sgb.transfer;
 	commandIndex = state.mem.sgb.commandIndex;
+	// Provenance: a command is at most 7 packets; a damaged state must not
+	// point the next packet copy past the command buffer.
+	if (commandIndex >= sizeof command / sizeof packet)
+		commandIndex = 0;
 	disableCommands = state.mem.sgb.disableCommands;
 	headerSent = state.mem.sgb.headerSent;
 	joypadIndex = state.mem.sgb.joypadIndex;
@@ -403,6 +407,8 @@ void Sgb::handleTransfer(unsigned oldJoypad, unsigned newJoypad) {
 			transfer++;
 		} else {
 			transfer = 0xFF;
+			if (commandIndex >= sizeof command / sizeof packet)
+				commandIndex = 0;
 			std::memcpy(command + commandIndex * sizeof packet, packet, sizeof packet);
 
 			if (headerSent) {

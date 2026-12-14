@@ -274,6 +274,29 @@ public:
 	/** 0 = vram, 1 = rom, 2 = wram, 3 = cartram, 4 = oam, 5 = hram */
 	bool getMemoryArea(int which, unsigned char **data, int *length);
 
+	// Provenance: memory accessors for RetroAchievements (rc_client). Each
+	// returns null (or 0) while no ROM is loaded. Pointers into ROM, VRAM,
+	// WRAM and cart RAM stay valid until the next load().
+
+	/**
+	  * WRAM as the bus maps it: area 0 = 0xC000-0xCFFF (bank 0), area 1 =
+	  * 0xD000-0xDFFF (the active bank; changes with SVBK on CGB). 4 KiB each.
+	  */
+	unsigned char const * wramData(unsigned area) const;
+	/** Start of VRAM (bus 0x8000, bank 0); CGB bank 1 follows at +0x2000. */
+	unsigned char const * vramData() const;
+	/** Pre-offset pointer: vramBankPtr()[addr] for addr in 0x8000-0x9FFF reads the active bank. */
+	unsigned char const * vramBankPtr() const;
+	/** All WRAM banks: 0x8000 bytes on CGB, 0x2000 on DMG. */
+	std::size_t wramSize() const;
+	unsigned char const * romData() const;
+	std::size_t romSize() const;
+	/** Cart RAM, bank n at n * 0x2000; null when the cartridge has none. */
+	unsigned char const * cartRamData() const;
+	std::size_t cartRamSize() const;
+	/** OAM/IO/HRAM/IE block: 0x000 = 0xFE00, 0x100 = 0xFF00, 0x180 = 0xFF80, 0x1FF = 0xFFFF. */
+	unsigned char const * ioamhramData() const;
+
 	/**
 	  * Saves emulator state to the state slot selected with selectState().
 	  * The data will be stored in the directory given by setSaveDir().

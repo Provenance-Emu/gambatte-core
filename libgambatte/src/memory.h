@@ -62,6 +62,10 @@ public:
 	}
 
 	bool getMemoryArea(int which, unsigned char **data, int *length);
+	// Provenance: direct pointers for RetroAchievements (see GB::wramData).
+	unsigned char const * wramdata(unsigned area) const { return cart_.wramdata(area); }
+	unsigned char const * vrambankptr() const { return cart_.vrambankptr(); }
+	unsigned char const * ioamhram() const { return ioamhram_; }
 
 	unsigned long stop(unsigned long cycleCounter, bool &prefetched);
 	void stall(unsigned long cycleCounter, unsigned long cycles);

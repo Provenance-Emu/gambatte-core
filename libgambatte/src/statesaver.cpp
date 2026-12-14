@@ -503,9 +503,73 @@ std::size_t StateSaver::saveState(SaveState const &state,
 	return size;
 }
 
+// Provenance: walks the whole state without touching emulator state (header,
+// thumbnail, then label + 24-bit length + payload records), so a truncated or
+// damaged state is refused before any record is read into the machine.
+// Every state this core writes has the CPU registers and the RAM blocks, and
+// each RAM block is exactly the size of the running game's: a short one would
+// leave part of the live memory in place, mixed with the loaded state.
+static bool wellFormed(std::string const &data, std::size_t maxLabelsize, SaveState const &state) {
+	std::istringstream file(data);
+	if (file.get() != 0xFF || file.get() != SAVE_VERSION || file.get() == std::char_traits<char>::eof())
+		return false;
+
+	unsigned long const thumbnail = get24(file);
+	file.ignore(thumbnail);
+	if (!file || static_cast<unsigned long>(file.gcount()) != thumbnail)
+		return false;
+
+	// Records the CPU and memory need, with the payload size the writer gives
+	// them, so an empty or short record cannot load as zeros.
+	struct Required { char const *label; std::size_t size; };
+	Required const required[] = {
+		{ "cc", 4 }, { "pc", 2 }, { "sp", 2 }, { "a", 1 }, { "b", 1 }, { "c", 1 }, { "d", 1 },
+		{ "e", 1 }, { "f", 1 }, { "h", 1 }, { "l", 1 },
+		{ "vram", state.mem.vram.size() }, { "wram", state.mem.wram.size() },
+		{ "hram", state.mem.ioamhram.size() }, { "sram", state.mem.sram.size() }
+	};
+	std::size_t const nrequired = sizeof required / sizeof required[0];
+	bool seen[sizeof required / sizeof required[0]] = {};
+	Array<char> const labelbuf(maxLabelsize);
+	while (file.peek() != std::char_traits<char>::eof()) {
+		file.getline(labelbuf, maxLabelsize, NUL);
+		if (!file)
+			return false;
+
+		unsigned long const size = get24(file);
+		for (std::size_t i = 0; i < nrequired; ++i) {
+			if (!std::strcmp(labelbuf, required[i].label)) {
+				if (size != required[i].size)
+					return false;
+				seen[i] = true;
+			}
+		}
+		file.ignore(size);
+		if (!file || static_cast<unsigned long>(file.gcount()) != size)
+			return false;
+	}
+
+	for (std::size_t i = 0; i < nrequired; ++i) {
+		// A cartridge without RAM has no sram block to restore.
+		if (!seen[i] && !(!std::strcmp(required[i].label, "sram") && !state.mem.sram.size()))
+			return false;
+	}
+	return true;
+}
+
+// A state is a few hundred KiB (thumbnail, WRAM, VRAM, cart RAM, SGB); refuse
+// anything past this rather than buffer it.
+static std::size_t const maxStateSize = 8 * 1024 * 1024;
+
 bool StateSaver::loadState(SaveState &state,
 		char const *stateBuf, std::size_t size, bool checkMode, int mode) {
-	std::istringstream file(std::string(stateBuf, size));
+	if (!stateBuf || size > maxStateSize)
+		return false;
+	std::string const data(stateBuf, size);
+	if (!wellFormed(data, list.maxLabelsize(), state))
+		return false;
+
+	std::istringstream file(data);
 	if (!file || file.get() != 0xFF)
 		return false;
 	
@@ -556,10 +620,12 @@ bool StateSaver::saveState(SaveState const &state,
 		return false;
 
 	std::size_t size = saveState(state, videoBuf, pitch, NULL, mode);
-	char stateBuf[size];
+	// Provenance: on the heap. A state with a thumbnail, cart RAM and SGB data
+	// runs to hundreds of KiB, more than a secondary thread's stack on iOS.
+	std::vector<char> stateBuf(size);
 
-	saveState(state, videoBuf, pitch, stateBuf, mode);
-	file.write(stateBuf, size);
+	saveState(state, videoBuf, pitch, stateBuf.data(), mode);
+	file.write(stateBuf.data(), size);
 
 	return !file.fail();
 }
@@ -570,9 +636,15 @@ bool StateSaver::loadState(SaveState &state,
 	if (!file)
 		return false;
 
-	std::stringstream fileBuf;
-	fileBuf << file.rdbuf();
-	std::string const &stateBuf(fileBuf.str());
+	std::string stateBuf;
+	char chunk[64 * 1024];
+	while (file.read(chunk, sizeof chunk) || file.gcount() > 0) {
+		if (static_cast<std::size_t>(file.gcount()) > maxStateSize - stateBuf.size())
+			return false;
+		stateBuf.append(chunk, static_cast<std::size_t>(file.gcount()));
+	}
+	if (file.bad())
+		return false;
 
 	return loadState(state, stateBuf.c_str(), stateBuf.size(), checkMode, mode);
 }

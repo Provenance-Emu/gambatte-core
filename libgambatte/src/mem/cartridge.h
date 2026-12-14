@@ -31,6 +31,9 @@
 
 namespace gambatte {
 
+// Provenance: largest ROM image the loaders accept (the biggest mappers address 8 MiB).
+static std::size_t const max_rom_size = 0x2000000;
+
 class Cartridge {
 public:
 	Cartridge();
