@@ -506,8 +506,10 @@ std::size_t StateSaver::saveState(SaveState const &state,
 // Provenance: walks the whole state without touching emulator state (header,
 // thumbnail, then label + 24-bit length + payload records), so a truncated or
 // damaged state is refused before any record is read into the machine.
-// Every state this core writes has the CPU registers and the RAM blocks.
-static bool wellFormed(std::string const &data, std::size_t maxLabelsize) {
+// Every state this core writes has the CPU registers and the RAM blocks, and
+// each RAM block is exactly the size of the running game's: a short one would
+// leave part of the live memory in place, mixed with the loaded state.
+static bool wellFormed(std::string const &data, std::size_t maxLabelsize, SaveState const &state) {
 	std::istringstream file(data);
 	if (file.get() != 0xFF || file.get() != SAVE_VERSION || file.get() == std::char_traits<char>::eof())
 		return false;
@@ -518,7 +520,12 @@ static bool wellFormed(std::string const &data, std::size_t maxLabelsize) {
 		return false;
 
 	static char const *const required[] = {
-		"cc", "pc", "sp", "a", "b", "c", "d", "e", "f", "h", "l", "vram", "wram", "hram"
+		"cc", "pc", "sp", "a", "b", "c", "d", "e", "f", "h", "l", "vram", "wram", "hram", "sram"
+	};
+	struct Block { char const *label; std::size_t size; };
+	Block const blocks[] = {
+		{ "vram", state.mem.vram.size() }, { "wram", state.mem.wram.size() },
+		{ "hram", state.mem.ioamhram.size() }, { "sram", state.mem.sram.size() }
 	};
 	std::size_t const nrequired = sizeof required / sizeof required[0];
 	bool seen[sizeof required / sizeof required[0]] = {};
@@ -532,13 +539,18 @@ static bool wellFormed(std::string const &data, std::size_t maxLabelsize) {
 			seen[i] = seen[i] || !std::strcmp(labelbuf, required[i]);
 
 		unsigned long const size = get24(file);
+		for (std::size_t i = 0; i < sizeof blocks / sizeof blocks[0]; ++i) {
+			if (!std::strcmp(labelbuf, blocks[i].label) && size != blocks[i].size)
+				return false;
+		}
 		file.ignore(size);
 		if (!file || static_cast<unsigned long>(file.gcount()) != size)
 			return false;
 	}
 
 	for (std::size_t i = 0; i < nrequired; ++i) {
-		if (!seen[i])
+		// A cartridge without RAM has no sram block to restore.
+		if (!seen[i] && !(!std::strcmp(required[i], "sram") && !state.mem.sram.size()))
 			return false;
 	}
 	return true;
@@ -553,7 +565,7 @@ bool StateSaver::loadState(SaveState &state,
 	if (!stateBuf || size > maxStateSize)
 		return false;
 	std::string const data(stateBuf, size);
-	if (!wellFormed(data, list.maxLabelsize()))
+	if (!wellFormed(data, list.maxLabelsize(), state))
 		return false;
 
 	std::istringstream file(data);

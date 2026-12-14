@@ -202,6 +202,8 @@ LoadRes GB::load(std::string const &romfile, unsigned const flags) {
 		return LOADRES_IO_ERROR;
 
 	std::size_t sz = rom->size();
+	if (sz > max_rom_size)
+		return LOADRES_BAD_FILE_OR_UNKNOWN_MBC;
 	Array<unsigned char> romBuffer(sz);
 	rom->read(reinterpret_cast<char *>(romBuffer.get()), sz);
 
@@ -220,6 +222,8 @@ LoadRes GB::load(std::string const &romfile, unsigned const flags) {
 }
 
 LoadRes GB::load(char const *romfiledata, std::size_t size, unsigned const flags) {
+	if (size > max_rom_size)
+		return LOADRES_BAD_FILE_OR_UNKNOWN_MBC;
 	Array<unsigned char> romBuffer(size);
 	std::memcpy(romBuffer.get(), romfiledata, size);
 
