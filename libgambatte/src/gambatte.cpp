@@ -292,6 +292,66 @@ bool GB::isCgb() const {
 	return p_->cpu.isCgb();
 }
 
+namespace {
+
+// Provenance: one memory area from getMemoryArea (0 VRAM, 1 ROM, 2 WRAM, 3 cart RAM).
+bool memoryArea(CPU &cpu, int which, unsigned char **data, int *length) {
+	*data = 0;
+	*length = 0;
+	return cpu.loaded() && cpu.getMemoryArea(which, data, length) && *length > 0;
+}
+
+}
+
+unsigned char const * GB::wramData(unsigned area) const {
+	return area <= 1 && p_->cpu.loaded() ? p_->cpu.wramdata(area) : 0;
+}
+
+unsigned char const * GB::vramData() const {
+	unsigned char *data;
+	int length;
+	return memoryArea(p_->cpu, 0, &data, &length) ? data : 0;
+}
+
+unsigned char const * GB::vramBankPtr() const {
+	return p_->cpu.loaded() ? p_->cpu.vrambankptr() : 0;
+}
+
+std::size_t GB::wramSize() const {
+	if (!p_->cpu.loaded())
+		return 0;
+	// The allocation always holds 8 banks; DMG maps only the first two.
+	return p_->cpu.isCgb() ? 0x8000u : 0x2000u;
+}
+
+unsigned char const * GB::romData() const {
+	unsigned char *data;
+	int length;
+	return memoryArea(p_->cpu, 1, &data, &length) ? data : 0;
+}
+
+std::size_t GB::romSize() const {
+	unsigned char *data;
+	int length;
+	return memoryArea(p_->cpu, 1, &data, &length) ? length : 0;
+}
+
+unsigned char const * GB::cartRamData() const {
+	unsigned char *data;
+	int length;
+	return memoryArea(p_->cpu, 3, &data, &length) ? data : 0;
+}
+
+std::size_t GB::cartRamSize() const {
+	unsigned char *data;
+	int length;
+	return memoryArea(p_->cpu, 3, &data, &length) ? length : 0;
+}
+
+unsigned char const * GB::ioamhramData() const {
+	return p_->cpu.loaded() ? p_->cpu.ioamhram() : 0;
+}
+
 bool GB::isCgbDmg() const {
 	return p_->cpu.isCgbDmg();
 }

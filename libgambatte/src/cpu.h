@@ -39,6 +39,9 @@ public:
 	void saveSavedata() { mem_.saveSavedata(cycleCounter_); }
 
 	bool getMemoryArea(int which, unsigned char **data, int *length) { return mem_.getMemoryArea(which, data, length); }
+	unsigned char const * wramdata(unsigned area) const { return mem_.wramdata(area); }
+	unsigned char const * vrambankptr() const { return mem_.vrambankptr(); }
+	unsigned char const * ioamhram() const { return mem_.ioamhram(); }
 
 	void setVideoBuffer(uint_least32_t *videoBuf, std::ptrdiff_t pitch) {
 		mem_.setVideoBuffer(videoBuf, pitch);
