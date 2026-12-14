@@ -503,9 +503,60 @@ std::size_t StateSaver::saveState(SaveState const &state,
 	return size;
 }
 
+// Provenance: walks the whole state without touching emulator state (header,
+// thumbnail, then label + 24-bit length + payload records), so a truncated or
+// damaged state is refused before any record is read into the machine.
+// Every state this core writes has the CPU registers and the RAM blocks.
+static bool wellFormed(std::string const &data, std::size_t maxLabelsize) {
+	std::istringstream file(data);
+	if (file.get() != 0xFF || file.get() != SAVE_VERSION || file.get() == std::char_traits<char>::eof())
+		return false;
+
+	unsigned long const thumbnail = get24(file);
+	file.ignore(thumbnail);
+	if (!file || static_cast<unsigned long>(file.gcount()) != thumbnail)
+		return false;
+
+	static char const *const required[] = {
+		"cc", "pc", "sp", "a", "b", "c", "d", "e", "f", "h", "l", "vram", "wram", "hram"
+	};
+	std::size_t const nrequired = sizeof required / sizeof required[0];
+	bool seen[sizeof required / sizeof required[0]] = {};
+	Array<char> const labelbuf(maxLabelsize);
+	while (file.peek() != std::char_traits<char>::eof()) {
+		file.getline(labelbuf, maxLabelsize, NUL);
+		if (!file)
+			return false;
+
+		for (std::size_t i = 0; i < nrequired; ++i)
+			seen[i] = seen[i] || !std::strcmp(labelbuf, required[i]);
+
+		unsigned long const size = get24(file);
+		file.ignore(size);
+		if (!file || static_cast<unsigned long>(file.gcount()) != size)
+			return false;
+	}
+
+	for (std::size_t i = 0; i < nrequired; ++i) {
+		if (!seen[i])
+			return false;
+	}
+	return true;
+}
+
+// A state is a few hundred KiB (thumbnail, WRAM, VRAM, cart RAM, SGB); refuse
+// anything past this rather than buffer it.
+static std::size_t const maxStateSize = 8 * 1024 * 1024;
+
 bool StateSaver::loadState(SaveState &state,
 		char const *stateBuf, std::size_t size, bool checkMode, int mode) {
-	std::istringstream file(std::string(stateBuf, size));
+	if (!stateBuf || size > maxStateSize)
+		return false;
+	std::string const data(stateBuf, size);
+	if (!wellFormed(data, list.maxLabelsize()))
+		return false;
+
+	std::istringstream file(data);
 	if (!file || file.get() != 0xFF)
 		return false;
 	
@@ -556,10 +607,12 @@ bool StateSaver::saveState(SaveState const &state,
 		return false;
 
 	std::size_t size = saveState(state, videoBuf, pitch, NULL, mode);
-	char stateBuf[size];
+	// Provenance: on the heap. A state with a thumbnail, cart RAM and SGB data
+	// runs to hundreds of KiB, more than a secondary thread's stack on iOS.
+	std::vector<char> stateBuf(size);
 
-	saveState(state, videoBuf, pitch, stateBuf, mode);
-	file.write(stateBuf, size);
+	saveState(state, videoBuf, pitch, stateBuf.data(), mode);
+	file.write(stateBuf.data(), size);
 
 	return !file.fail();
 }
@@ -570,9 +623,15 @@ bool StateSaver::loadState(SaveState &state,
 	if (!file)
 		return false;
 
-	std::stringstream fileBuf;
-	fileBuf << file.rdbuf();
-	std::string const &stateBuf(fileBuf.str());
+	std::string stateBuf;
+	char chunk[64 * 1024];
+	while (file.read(chunk, sizeof chunk) || file.gcount() > 0) {
+		if (static_cast<std::size_t>(file.gcount()) > maxStateSize - stateBuf.size())
+			return false;
+		stateBuf.append(chunk, static_cast<std::size_t>(file.gcount()));
+	}
+	if (file.bad())
+		return false;
 
 	return loadState(state, stateBuf.c_str(), stateBuf.size(), checkMode, mode);
 }

@@ -294,7 +294,11 @@ LoadRes Cartridge::loadROM(Array<unsigned char> &buffer,
 		cgb = cgbMode;
 	}
 
-	rombanks = std::max(pow2ceil(buffer.size() / rombank_size()), 2u);
+	// Provenance: the largest Game Boy mappers address 8 MiB; refuse anything
+	// far past that before the bank count is narrowed to unsigned and sizes memory.
+	if (buffer.size() > 0x2000000ul)
+		return LOADRES_BAD_FILE_OR_UNKNOWN_MBC;
+	rombanks = std::max(pow2ceil(static_cast<unsigned>(buffer.size() / rombank_size())), 2u);
 
 	if (badMmm01) {
 		if (rombanks != (buffer.size() / rombank_size())) // probably just bad
