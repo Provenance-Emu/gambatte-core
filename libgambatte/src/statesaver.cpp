@@ -519,11 +519,12 @@ static bool wellFormed(std::string const &data, std::size_t maxLabelsize, SaveSt
 	if (!file || static_cast<unsigned long>(file.gcount()) != thumbnail)
 		return false;
 
-	static char const *const required[] = {
-		"cc", "pc", "sp", "a", "b", "c", "d", "e", "f", "h", "l", "vram", "wram", "hram", "sram"
-	};
-	struct Block { char const *label; std::size_t size; };
-	Block const blocks[] = {
+	// Records the CPU and memory need, with the payload size the writer gives
+	// them, so an empty or short record cannot load as zeros.
+	struct Required { char const *label; std::size_t size; };
+	Required const required[] = {
+		{ "cc", 4 }, { "pc", 2 }, { "sp", 2 }, { "a", 1 }, { "b", 1 }, { "c", 1 }, { "d", 1 },
+		{ "e", 1 }, { "f", 1 }, { "h", 1 }, { "l", 1 },
 		{ "vram", state.mem.vram.size() }, { "wram", state.mem.wram.size() },
 		{ "hram", state.mem.ioamhram.size() }, { "sram", state.mem.sram.size() }
 	};
@@ -535,13 +536,13 @@ static bool wellFormed(std::string const &data, std::size_t maxLabelsize, SaveSt
 		if (!file)
 			return false;
 
-		for (std::size_t i = 0; i < nrequired; ++i)
-			seen[i] = seen[i] || !std::strcmp(labelbuf, required[i]);
-
 		unsigned long const size = get24(file);
-		for (std::size_t i = 0; i < sizeof blocks / sizeof blocks[0]; ++i) {
-			if (!std::strcmp(labelbuf, blocks[i].label) && size != blocks[i].size)
-				return false;
+		for (std::size_t i = 0; i < nrequired; ++i) {
+			if (!std::strcmp(labelbuf, required[i].label)) {
+				if (size != required[i].size)
+					return false;
+				seen[i] = true;
+			}
 		}
 		file.ignore(size);
 		if (!file || static_cast<unsigned long>(file.gcount()) != size)
@@ -550,7 +551,7 @@ static bool wellFormed(std::string const &data, std::size_t maxLabelsize, SaveSt
 
 	for (std::size_t i = 0; i < nrequired; ++i) {
 		// A cartridge without RAM has no sram block to restore.
-		if (!seen[i] && !(!std::strcmp(required[i], "sram") && !state.mem.sram.size()))
+		if (!seen[i] && !(!std::strcmp(required[i].label, "sram") && !state.mem.sram.size()))
 			return false;
 	}
 	return true;
